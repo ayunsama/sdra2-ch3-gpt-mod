@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+*.wav
+*.mp4
+*.ogv
+.env
+*secret*
+*token*
+cache/
+tts/
