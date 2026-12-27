@@ -1805,7 +1805,7 @@ class SDRA2Renderer:
         sl_dt = lf - cur_w["slash_f"]
         is_slashed = (sl_dt >= 0)
         is_hitstop = (0 <= sl_dt < 3)
-        bal = 0.36 + slashed_count * 0.145 + math.sin(gf * 0.55) * 0.015
+        bal = min(0.95, 0.34 + (slashed_count / max(1, len(s["waves"]))) * 0.58 + math.sin(gf * 0.55) * 0.015)
 
         ox, oy = 0.0, 0.0
         if is_slashed and sl_dt < 14:
@@ -2689,7 +2689,7 @@ class SDRA2Renderer:
                     last_hit_col = lane_cols[b["lane"]]
 
         # 100% SDRA2 原版第三章五阶段爆甲重金属摇滚魔女音之小路奏（等比放大并稳稳紧贴对话框实心上沿 y=818，绝不飘在半空！）
-        rock_idx = 4 if is_finale else min(4, broken_cnt)
+        rock_idx = 4 if is_finale else min(4, int(broken_cnt * 5 / max(1, len(s["shields"]))))
         rock_img = self.kanade_rock_stages[rock_idx]
         ka_amp = self.voice_amp(cur_sh.get("vkey"), lf - cur_sh["start_f"]) if not is_finale else 0.0
         ka_hit_flash = (0.0 <= last_hit_dt < 0.14)
@@ -2849,7 +2849,8 @@ class SDRA2Renderer:
 
         cv.restore()
         # 右上角 BPM、护盾与实时弹跳 COMBO 计数！
-        sh_txt = f"STAGE {stage_idx+1} ({bpm} BPM)  |  SHIELD {max(0, 5 - broken_cnt)}/5"
+        tot_sh = max(1, len(s["shields"]))
+        sh_txt = f"STAGE {stage_idx+1} ({bpm} BPM)  |  SHIELD {max(0, tot_sh - broken_cnt)}/{tot_sh}"
         draw_text_outlined(cv, sh_txt, W - 560, 62, self.f_sub_sm, skia.Color(255, 225, 95, 255), skia.Color(0, 0, 0, 245), 4.0)
         if hit_cnt > 0:
             c_sc = 1.0 + (0.18 * (1.0 - last_hit_dt / 0.14) if ka_hit_flash else 0.0)
