@@ -144,11 +144,11 @@ def lookup_voice(manifest: dict, ch: str, text: str, vid: str | None = None,
         if key in manifest:
             return key, float(manifest[key]["dur"])
         return None, max(1.8, len(text) * 0.14)
-    # 非 GPT 角色：原版 A2 真人语气词 + 自然阅读时长（紧凑利落不拖沓）
+    # 非 GPT 角色：原版 A2 真人语气词 + 舒适阅读时长（适配 26,000 字史诗长独白，避免翻页过快）
     gkey = pick_a2_grunt(ch, sp=sp, text=text, mode=mode)
-    read_dur = max(2.15, min(6.2, 1.15 + len(text) * 0.082))
+    read_dur = max(2.25, min(7.8, 1.25 + len(text) * 0.088))
     if mode in ("nonstop", "rebuttal", "scrum", "tts"):
-        read_dur = max(2.25, min(3.85, 1.20 + len(text) * 0.068))
+        read_dur = max(2.35, min(4.85, 1.25 + len(text) * 0.072))
     return gkey, round(read_dur, 3)
 
 
