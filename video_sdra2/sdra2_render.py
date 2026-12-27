@@ -768,7 +768,6 @@ class SDRA2Renderer:
                 }
                 CUTOUT_DRAMATIC_CGS = {
                     "학급재판 개시-챕터3 피해자", "학급재판 개시-챕터3 범인1", "학급재판 개시-챕터3 범인2",
-                    "챕터3 TTS 1-1", "챕터3 TTS 1-2", "챕터3 TTS 1-3", "챕터3 TTS 1-4", "챕터3 TTS 1-完",
                     "챕터3 클라이맥스 결말-범인", "챕터3 클라이맥스 결말-소라",
                 }
                 BULLET_BANNERS = {
@@ -818,7 +817,7 @@ class SDRA2Renderer:
                 elif cg_name in CUTOUT_DRAMATIC_CGS:
                     # 透明立绘 / 裁决卡 / 响 TTS 阶段切图：深红暗夜聚光底 + 右侧动态滑入
                     sc_in = ease_out_back(lf / 9.0)
-                    is_red = ("범인" in cg_name or "피해자" in cg_name or "TTS" in cg_name)
+                    is_red = ("범인" in cg_name or "피해자" in cg_name)
                     glow_col = skia.Color(225, 35, 75, 110) if is_red else skia.Color(40, 175, 255, 105)
                     box = skia.Rect.MakeXYWH(1130, 68, 760, 685)
                     if run_idx % 2 == 1:
