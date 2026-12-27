@@ -390,6 +390,7 @@ class SDRA2Renderer:
         self.f_dialog_md = skia.Font(TF_BOLD, 42); self.f_dialog_md.setEmbolden(True)
         self.f_dialog_sm = skia.Font(TF_BOLD, 38); self.f_dialog_sm.setEmbolden(True)
         self.f_hud = skia.Font(TF_IMP, 24)
+        self.f_badge = skia.Font(TF_BOLD, 22); self.f_badge.setEmbolden(True)
         self.f_timer = skia.Font(TF_IMP, 46)
         self.f_title = skia.Font(TF_BOLD, 56); self.f_title.setEmbolden(True)
         self.f_float = skia.Font(TF_BOLD, 88); self.f_float.setEmbolden(True)
@@ -843,7 +844,7 @@ class SDRA2Renderer:
                     cv.drawRect(box, skia.Paint(Color=skia.Color(8, 14, 28, 236)))
                     cv.drawRect(skia.Rect.MakeXYWH(box.left(), box.top(), 10, box.height()), skia.Paint(Color=accent))
                     cv.drawRect(box, skia.Paint(Style=skia.Paint.kStroke_Style, StrokeWidth=3.0, Color=accent))
-                    cv.drawSimpleText("TRUTH BULLET // 言弹取证", box.left() + 26, box.top() + 34, self.f_hud,
+                    cv.drawSimpleText("TRUTH BULLET // 言弹取证", box.left() + 26, box.top() + 34, self.f_badge,
                                       skia.Paint(AntiAlias=True, Color=accent))
                     draw_img_fit(cv, cg_img, skia.Rect.MakeXYWH(box.left() + 26, box.top() + 44, box.width() - 52, 86))
                     cv.drawSimpleText(BULLET_BANNERS[cg_name], box.left() + 26, box.bottom() - 18, self.f_sub_sm,
@@ -866,13 +867,13 @@ class SDRA2Renderer:
                     # Slight alternating offset & slow zoom across consecutive lines
                     dy_alt = 0.0 if (run_idx % 2 == 0) else 22.0
                     box = skia.Rect.MakeXYWH(1168, 98 + dy_alt, 704, 466)
-                    header_r = skia.Rect.MakeXYWH(box.left() - 4, box.top() - 36, box.width() + 8, 36)
+                    header_r = skia.Rect.MakeXYWH(box.left() - 4, box.top() - 40, box.width() + 8, 40)
                     cv.save()
                     cv.translate(box.centerX(), box.centerY()); cv.scale(sc_in, sc_in); cv.translate(-box.centerX(), -box.centerY())
                     cv.drawRect(box.makeOutset(8, 8), skia.Paint(Color=skia.Color(6, 12, 24, 228)))
                     cv.drawRect(header_r, skia.Paint(Color=skia.Color(12, 20, 36, 248)))
                     cv.drawRect(skia.Rect.MakeXYWH(header_r.left(), header_r.top(), 8, header_r.height()), skia.Paint(Color=accent))
-                    cv.drawSimpleText(badge_txt, header_r.left() + 18, header_r.top() + 26, self.f_hud,
+                    cv.drawSimpleText(badge_txt, header_r.left() + 18, header_r.top() + 28, self.f_badge,
                                       skia.Paint(AntiAlias=True, Color=accent))
                     cv.save()
                     cv.clipRect(box)
