@@ -291,6 +291,7 @@ class SDRA2Renderer:
         # 原版 SDRA2 高清素材
         self.bg_hall = load_pic("챕터3 학급재판장.png")
         self.bg_mc = load_pic("챕터3 학급재판장(모노크로우).png")
+        self.bg_flashback = load_pic("회상배경-학급재판장(챕터3).png")
         self.podium_solid = load_pic("CUSTOM:a2_podium_solid.png")
         self.case03_badge = load_pic("CUSTOM:case03_badge.png")
         self.revolver_drum = load_pic("CUSTOM:revolver_drum.png")
@@ -399,6 +400,86 @@ class SDRA2Renderer:
         self.f_calli_b = skia.Font(TF_KAI, 250); self.f_calli_b.setEmbolden(True); self.f_calli_b.setSkewX(-0.14)
 
         self._shot_starts = [s["f"] for s in self.shots]
+        self._face_crop_cache: dict[tuple[str, str], skia.Image | None] = {}
+        self._init_dynamic_shot_state()
+
+    def _init_dynamic_shot_state(self):
+        """Precompute dynamic flanking expressions and consecutive CG run indices across shots."""
+        # Map sprite prefix (e.g. "스탠딩-카나데") -> character id ("ka")
+        prefix_to_ch: dict[str, str] = {}
+        for cid, cinfo in CHARS.items():
+            dsp = cinfo.get("default", "")
+            if "," in dsp:
+                prefix_to_ch[dsp.split(",")[0]] = cid
+
+        last_sp_by_ch: dict[str, str] = {cid: cinfo.get("default", "") for cid, cinfo in CHARS.items()}
+        self._flank_sp_map: dict[int, tuple[str, str]] = {}
+        self._cg_run_map: dict[int, int] = {}
+
+        prev_cg = ""
+        cg_run_idx = 0
+        for idx, s in enumerate(self.shots):
+            styp = s.get("typ", "")
+            if styp in ("court", "nonstop_stmt"):
+                ch = s.get("ch", "")
+                sp = s.get("sp", "")
+                if ch in CHARS and sp:
+                    last_sp_by_ch[ch] = sp
+                if styp == "court" and ch in CHARS and ch != "mc":
+                    info = CHARS[ch]
+                    l_def = info["left"]
+                    r_def = info["right"]
+                    l_ch = prefix_to_ch.get(l_def.split(",")[0], "") if "," in l_def else ""
+                    r_ch = prefix_to_ch.get(r_def.split(",")[0], "") if "," in r_def else ""
+                    l_sp = s.get("left_sp") or (last_sp_by_ch.get(l_ch) if l_ch else None) or l_def
+                    r_sp = s.get("right_sp") or (last_sp_by_ch.get(r_ch) if r_ch else None) or r_def
+                    self._flank_sp_map[idx] = (l_sp, r_sp)
+            if styp == "court":
+                cg_nm = s.get("cg") or ""
+                if cg_nm and cg_nm == prev_cg:
+                    cg_run_idx += 1
+                else:
+                    cg_run_idx = 0
+                prev_cg = cg_nm
+                self._cg_run_map[idx] = cg_run_idx
+            else:
+                prev_cg = ""
+                cg_run_idx = 0
+
+    def get_dynamic_face(self, ch: str, sp_name: str | None) -> skia.Image | None:
+        """Crop the upper head/expression region from the current sprite, falling back to static face."""
+        if not sp_name:
+            return self.faces.get(ch)
+        key = (ch, sp_name)
+        if key in self._face_crop_cache:
+            return self._face_crop_cache[key]
+        img = load_sprite(sp_name)
+        if img is None:
+            fb = self.faces.get(ch)
+            self._face_crop_cache[key] = fb
+            return fb
+        iw, ih = img.width(), img.height()
+        # Tight upper-body portrait crop tuned for A2 standing sprites and GPT HD sprites
+        if ch == "gpt":
+            cw = int(iw * 0.56)
+            ch_h = int(ih * 0.34)
+            cx = (iw - cw) // 2
+            cy = int(ih * 0.02)
+        elif ch == "mc":
+            cw = int(iw * 0.72)
+            ch_h = int(ih * 0.62)
+            cx = (iw - cw) // 2
+            cy = int(ih * 0.04)
+        else:
+            cw = int(iw * 0.46)
+            ch_h = int(ih * 0.30)
+            cx = (iw - cw) // 2
+            cy = int(ih * 0.03)
+        subset = img.makeSubset(skia.IRect.MakeXYWH(max(0, cx), max(0, cy), max(1, min(cw, iw - cx)), max(1, min(ch_h, ih - cy))))
+        if subset is None:
+            subset = self.faces.get(ch)
+        self._face_crop_cache[key] = subset
+        return subset
 
     def voice_amp(self, vkey: str | None, local_f: int, offset_f: int = 3) -> float:
         if not vkey or vkey not in self.vman:
@@ -419,19 +500,28 @@ class SDRA2Renderer:
                 hi = mid - 1
         idx = max(0, hi)
         s = self.shots[idx]
+        self._cur_shot_idx = idx
         return s, gf - s["f"]
 
     # ------------------------------------------------------------------
     # 原版 SDRA2 公共实机图层（360° 环景 + 半身特写机位 + 实心绒布顶檐讲台！）
     # ------------------------------------------------------------------
     def draw_hall_panorama(self, cv: skia.Canvas, ang_deg: float, is_mc: bool = False,
-                           zoom: float = 1.0, epilogue_glow: bool = False):
+                           zoom: float = 1.0, epilogue_glow: bool = False, flashback: bool = False):
         cv.save()
         if zoom != 1.0:
             cv.translate(W * 0.5, H * 0.42)
             cv.scale(zoom, zoom)
             cv.translate(-W * 0.5, -H * 0.42)
-        if is_mc and self.bg_mc is not None:
+        if flashback and self.bg_flashback is not None:
+            draw_img_cover(cv, self.bg_flashback, skia.Rect.MakeWH(W, H))
+            cv.drawRect(skia.Rect.MakeWH(W, H), skia.Paint(Color=skia.Color(12, 16, 26, 130)))
+            fb_vig = skia.GradientShader.MakeRadial(
+                center=(W * 0.5, H * 0.44), radius=W * 0.60,
+                colors=[skia.Color(0, 0, 0, 0), skia.Color(0, 0, 0, 175)], positions=[0.45, 1.0]
+            )
+            cv.drawRect(skia.Rect.MakeWH(W, H), skia.Paint(Shader=fb_vig))
+        elif is_mc and self.bg_mc is not None:
             draw_img_cover(cv, self.bg_mc, skia.Rect.MakeWH(W, H))
         elif self.bg_hall is not None:
             scale = H / float(self.bg_hall.height())
@@ -512,22 +602,35 @@ class SDRA2Renderer:
                              skia.SamplingOptions(skia.FilterMode.kLinear, skia.MipmapMode.kLinear), None)
 
     def draw_sdra2_dialog_box(self, cv: skia.Canvas, ch: str, text: str, highlights: list[str],
-                              local_f: int, total_n: int, show_face: bool = True):
+                              local_f: int, total_n: int, show_face: bool = True, sp_name: str | None = None):
         meta = CHAR_META[ch]
         c1, c2 = meta["c1"], meta["c2"]
 
-        if show_face and self.faces.get(ch) is not None:
-            fimg = self.faces[ch]
+        fimg = self.get_dynamic_face(ch, sp_name) if show_face else None
+        if fimg is not None:
             slide = (1.0 - ease_out_cubic(local_f / 6.0)) * -42.0
-            fw = 200.0
-            fh = min(460.0, fw * (fimg.height() / float(fimg.width())))
-            fw = fh * (fimg.width() / float(fimg.height()))
-            r_face = skia.Rect.MakeXYWH(18 + slide, 72, fw, fh)
-            cv.drawRect(r_face.makeOutset(4, 4), skia.Paint(Color=skia.Color(0, 0, 0, 185)))
+            aspect = fimg.width() / float(max(1, fimg.height()))
+            fw = 216.0
+            fh = fw / max(0.35, aspect)
+            if fh > 280.0:
+                fh = 280.0
+                fw = fh * aspect
+            r_face = skia.Rect.MakeXYWH(20 + slide, 74, fw, fh)
+            # Subtle dark backdrop plate so transparent head crops read sharply over bright CGs
+            cv.drawRect(r_face.makeOutset(5, 5), skia.Paint(Color=skia.Color(8, 12, 22, 225)))
+            bg_grad = skia.GradientShader.MakeLinear(
+                [(r_face.left(), r_face.top()), (r_face.left(), r_face.bottom())],
+                [skia.Color(c1[0] // 2, c1[1] // 2, c1[2] // 2, 220), skia.Color(10, 14, 24, 240)],
+                [0.0, 1.0],
+            )
+            cv.drawRect(r_face, skia.Paint(Shader=bg_grad))
+            cv.save()
+            cv.clipRect(r_face)
             cv.drawImageRect(fimg, skia.Rect.MakeWH(fimg.width(), fimg.height()), r_face,
                              skia.SamplingOptions(skia.FilterMode.kLinear, skia.MipmapMode.kLinear), None)
+            cv.restore()
             cv.drawRect(r_face, skia.Paint(Style=skia.Paint.kStroke_Style, StrokeWidth=3.0,
-                                           Color=skia.Color(c2[0], c2[1], c2[2], 235)))
+                                           Color=skia.Color(c2[0], c2[1], c2[2], 240)))
 
         box_y = 834.0
         # 100% 不透明深海冷蓝黑实底渐变框（彻底删除像透明图层马赛克的黑白棋盘格！干净高级！）
@@ -616,9 +719,16 @@ class SDRA2Renderer:
             ox = math.sin(lf * 2.7) * dec
             oy = math.cos(lf * 3.4) * dec
 
+        cg_name = s.get("cg") or ""
+        is_flashback = bool(s.get("flashback")) or s.get("bg_mode") == "flashback" or (
+            cg_name in {"CG-오토노코지 카나데", "CG-1st void", "CG-심해"}
+        )
+
         cv.save()
         cv.translate(ox, oy)
-        self.draw_hall_panorama(cv, ang, is_mc=is_mc, zoom=zoom, epilogue_glow=s.get("epilogue_glow", False))
+        self.draw_hall_panorama(cv, ang, is_mc=is_mc, zoom=zoom,
+                                epilogue_glow=s.get("epilogue_glow", False),
+                                flashback=is_flashback)
 
         amp = self.voice_amp(s.get("vkey"), lf)
         talk_bounce = amp * 9.0
@@ -626,9 +736,10 @@ class SDRA2Renderer:
             self.draw_sprite_bust(cv, s["sp"], W * 0.5, 210 - talk_bounce, 560)
         else:
             info = CHARS[ch]
+            flank_l, flank_r = self._flank_sp_map.get(getattr(self, "_cur_shot_idx", -1), (info["left"], info["right"]))
             # 100% 复刻原版 SDRA2 CommonEvent 53 大半身特写比例（腰部以下全部隐于实心木讲台之后，彻底零漏腿！）
-            self.draw_sprite_bust(cv, info["left"], 365, 165, 1260, dim=0.54)
-            self.draw_sprite_bust(cv, info["right"], 1555, 165, 1260, dim=0.54)
+            self.draw_sprite_bust(cv, flank_l, 365, 165, 1260, dim=0.54)
+            self.draw_sprite_bust(cv, flank_r, 1555, 165, 1260, dim=0.54)
             center_h = 1520 if ch == "gpt" else 1440
             top_y = (62 if ch == "gpt" else 76) - talk_bounce
             if s.get("dramatic"):
@@ -643,52 +754,140 @@ class SDRA2Renderer:
                 py = H - ((i * 113 + gf * (1.5 + (i % 4) * 0.35)) % (H + 60))
                 cv.drawCircle(px, py, 2.5 + (i % 4) * 1.4, skia.Paint(AntiAlias=True, Color=skia.Color(165, 240, 255, 165)))
 
-        cg_name = s.get("cg") or ""
         if cg_name:
             cg_img = load_pic(cg_name)
             if cg_img is not None:
+                run_idx = self._cg_run_map.get(getattr(self, "_cur_shot_idx", -1), 0)
                 FULLSCREEN_CGS = {
                     "CG-챕터3 피해자", "CG-챕터3 범인1", "CG-챕터3 범인2",
                     "CG-심해", "CG-오토노코지 카나데", "CG-화형식",
                     "CG-범인의 정체(카메라)", "CG-범인의 정체", "CG-열어어어어",
+                    "CG-챕터3 엘리베이터", "CG-1st void", "CG-신탁의서3",
+                    "학급재판준비-챕터3",
                 }
+                CUTOUT_DRAMATIC_CGS = {
+                    "학급재판 개시-챕터3 피해자", "학급재판 개시-챕터3 범인1", "학급재판 개시-챕터3 범인2",
+                    "챕터3 TTS 1-1", "챕터3 TTS 1-2", "챕터3 TTS 1-3", "챕터3 TTS 1-4", "챕터3 TTS 1-完",
+                    "챕터3 클라이맥스 결말-범인", "챕터3 클라이맥스 결말-소라",
+                }
+                BULLET_BANNERS = {
+                    "말탄환-모노크로우 파일3": "黑白鸦档案 #3 · 死因与死亡时间不明",
+                    "챕터3 찬론말탄환-검은봉투": "黑塑料袋残渣 · 壁炉与高空抛投",
+                    "챕터3 찬론말탄환-고정형핀": "花坛安全别针 · 17:55 换装铁证",
+                    "챕터3 찬론말탄환-수영장 탑승기록": "泳池门禁记录 · 无OUT异常ID",
+                    "챕터3 찬론말탄환-퍼레이드용삿찡인형": "五月亲游行人偶 · 躯干运送通道",
+                }
+                u_cg = min(1.0, lf / max(1.0, float(s["n"])))
                 if cg_name in FULLSCREEN_CGS:
-                    # 原版全屏剧情切换 CG：满幅呈现于对话框上方主视区 + 电影慢推 Ken Burns + 切图微闪！
+                    # 原版全屏剧情切换 CG：5 种交替运镜（推镜/左横移/拉镜/右横移/特写下移），杜绝连镜死图
                     cg_rect = skia.Rect.MakeXYWH(0, 56, W, 756)
-                    u_cg = min(1.0, lf / max(1.0, float(s["n"])))
-                    kb_sc = 1.02 + 0.045 * u_cg
+                    mode_idx = run_idx % 5
+                    kb_tx, kb_ty = 0.0, 0.0
+                    if mode_idx == 0:
+                        kb_sc = 1.02 + 0.055 * u_cg
+                    elif mode_idx == 1:
+                        kb_sc = 1.10
+                        kb_tx = -42.0 + 84.0 * u_cg
+                    elif mode_idx == 2:
+                        kb_sc = 1.09 - 0.065 * u_cg
+                    elif mode_idx == 3:
+                        kb_sc = 1.10
+                        kb_tx = 42.0 - 84.0 * u_cg
+                    else:
+                        kb_sc = 1.14
+                        kb_ty = -20.0 + 40.0 * u_cg
                     cv.save()
                     cv.clipRect(cg_rect)
                     cv.drawRect(cg_rect, skia.Paint(Color=skia.Color(4, 6, 12, 255)))
-                    cv.translate(cg_rect.centerX(), cg_rect.centerY())
+                    cv.translate(cg_rect.centerX() + kb_tx, cg_rect.centerY() + kb_ty)
                     cv.scale(kb_sc, kb_sc)
                     cv.translate(-cg_rect.centerX(), -cg_rect.centerY())
                     draw_img_cover(cv, cg_img, cg_rect)
-                    # 四周柔和压迫暗角，突出全屏 CG 戏剧张力
                     vig = skia.GradientShader.MakeRadial(
                         center=(cg_rect.centerX(), cg_rect.centerY()), radius=W * 0.62,
-                        colors=[skia.Color(0, 0, 0, 0), skia.Color(0, 0, 0, 145)], positions=[0.55, 1.0]
+                        colors=[skia.Color(0, 0, 0, 0), skia.Color(0, 0, 0, 148)], positions=[0.52, 1.0]
                     )
                     cv.drawRect(cg_rect, skia.Paint(Shader=vig))
                     if lf < 8:
-                        fa = int(175 * (1.0 - lf / 8.0))
+                        base_fa = 180 if run_idx == 0 else 90
+                        fa = int(base_fa * (1.0 - lf / 8.0))
                         fcol = skia.Color(255, 45, 85, fa) if ("범인의" in cg_name or "화형식" in cg_name or "카나데" in cg_name) else skia.Color(235, 245, 255, fa)
                         cv.drawRect(cg_rect, skia.Paint(Color=fcol))
                     cv.restore()
+                elif cg_name in CUTOUT_DRAMATIC_CGS:
+                    # 透明立绘 / 裁决卡 / 响 TTS 阶段切图：深红暗夜聚光底 + 右侧动态滑入
+                    sc_in = ease_out_back(lf / 9.0)
+                    is_red = ("범인" in cg_name or "피해자" in cg_name or "TTS" in cg_name)
+                    glow_col = skia.Color(225, 35, 75, 110) if is_red else skia.Color(40, 175, 255, 105)
+                    box = skia.Rect.MakeXYWH(1130, 68, 760, 685)
+                    if run_idx % 2 == 1:
+                        box = skia.Rect.MakeXYWH(1155, 58, 735, 695)
+                    cv.save()
+                    cv.translate(box.centerX(), box.centerY())
+                    cv.scale(sc_in * (1.0 + 0.03 * u_cg), sc_in * (1.0 + 0.03 * u_cg))
+                    cv.translate(-box.centerX(), -box.centerY())
+                    halo = skia.GradientShader.MakeRadial(
+                        center=(box.centerX(), box.centerY()), radius=340.0,
+                        colors=[glow_col, skia.Color(0, 0, 0, 0)], positions=[0.0, 1.0]
+                    )
+                    cv.drawCircle(box.centerX(), box.centerY(), 340.0, skia.Paint(Shader=halo))
+                    draw_img_fit(cv, cg_img, box)
+                    cv.restore()
+                elif cg_name in BULLET_BANNERS:
+                    # 细长横版言弹徽章：紧凑悬浮证物弹条 + 中文副标题
+                    slide_x = (1.0 - ease_out_cubic(lf / 8.0)) * 220.0
+                    box = skia.Rect.MakeXYWH(1138 + slide_x, 118, 730, 178)
+                    is_mc_b = "모노크로우" in cg_name
+                    accent = skia.Color(255, 65, 95, 245) if is_mc_b else skia.Color(0, 220, 255, 245)
+                    cv.save()
+                    cv.drawRect(box, skia.Paint(Color=skia.Color(8, 14, 28, 236)))
+                    cv.drawRect(skia.Rect.MakeXYWH(box.left(), box.top(), 10, box.height()), skia.Paint(Color=accent))
+                    cv.drawRect(box, skia.Paint(Style=skia.Paint.kStroke_Style, StrokeWidth=3.0, Color=accent))
+                    cv.drawSimpleText("TRUTH BULLET // 言弹取证", box.left() + 26, box.top() + 34, self.f_hud,
+                                      skia.Paint(AntiAlias=True, Color=accent))
+                    draw_img_fit(cv, cg_img, skia.Rect.MakeXYWH(box.left() + 26, box.top() + 44, box.width() - 52, 86))
+                    cv.drawSimpleText(BULLET_BANNERS[cg_name], box.left() + 26, box.bottom() - 18, self.f_sub_sm,
+                                      skia.Paint(AntiAlias=True, Color=skia.Color(242, 248, 255, 248)))
+                    cv.restore()
                 else:
-                    # 证物档案 / 门禁表 / 单轨时刻表类图解 CG：右侧高清战术悬浮框
-                    sc_in = ease_out_back(lf / 10.0)
-                    box = skia.Rect.MakeXYWH(1195, 92, 680, 465)
+                    # 证物档案 / 短信截图 / 门禁表 / 单轨时刻表：带分类徽章的战术悬浮窗
+                    if cg_name.startswith("채팅,"):
+                        badge_txt, accent = "SMS LOG // 手机短信取证", skia.Color(255, 205, 70, 245)
+                    elif cg_name.startswith("CG-탑승"):
+                        badge_txt, accent = "ACCESS LOG // 门禁与单轨记录", skia.Color(0, 220, 255, 245)
+                    elif "모노크로우 파일" in cg_name:
+                        badge_txt, accent = "CASE FILE // 黑白鸦档案 #3", skia.Color(255, 70, 95, 245)
+                    elif "말탄환리스트" in cg_name:
+                        badge_txt, accent = "BULLET LIST // 证物言弹总览", skia.Color(95, 235, 195, 245)
+                    else:
+                        badge_txt, accent = "EVIDENCE // 证物档案", skia.Color(0, 220, 255, 245)
+
+                    sc_in = ease_out_back(lf / 10.0) if run_idx == 0 else (0.985 + 0.025 * ease_out_cubic(lf / 10.0))
+                    # Slight alternating offset & slow zoom across consecutive lines
+                    dy_alt = 0.0 if (run_idx % 2 == 0) else 22.0
+                    box = skia.Rect.MakeXYWH(1168, 98 + dy_alt, 704, 466)
+                    header_r = skia.Rect.MakeXYWH(box.left() - 4, box.top() - 36, box.width() + 8, 36)
                     cv.save()
                     cv.translate(box.centerX(), box.centerY()); cv.scale(sc_in, sc_in); cv.translate(-box.centerX(), -box.centerY())
-                    cv.drawRect(box.makeOutset(8, 8), skia.Paint(Color=skia.Color(6, 12, 24, 225)))
+                    cv.drawRect(box.makeOutset(8, 8), skia.Paint(Color=skia.Color(6, 12, 24, 228)))
+                    cv.drawRect(header_r, skia.Paint(Color=skia.Color(12, 20, 36, 248)))
+                    cv.drawRect(skia.Rect.MakeXYWH(header_r.left(), header_r.top(), 8, header_r.height()), skia.Paint(Color=accent))
+                    cv.drawSimpleText(badge_txt, header_r.left() + 18, header_r.top() + 26, self.f_hud,
+                                      skia.Paint(AntiAlias=True, Color=accent))
+                    cv.save()
+                    cv.clipRect(box)
+                    cv.translate(box.centerX(), box.centerY())
+                    cv.scale(1.0 + 0.03 * u_cg, 1.0 + 0.03 * u_cg)
+                    cv.translate(-box.centerX(), -box.centerY())
                     draw_img_fit(cv, cg_img, box)
-                    cv.drawRect(box.makeOutset(4, 4), skia.Paint(Style=skia.Paint.kStroke_Style, StrokeWidth=4.0, Color=skia.Color(0, 220, 255, 235)))
+                    cv.restore()
+                    cv.drawRect(box.makeOutset(4, 4), skia.Paint(Style=skia.Paint.kStroke_Style, StrokeWidth=3.5, Color=accent))
                     cv.restore()
 
         cv.restore()
         self.draw_sdra2_top_hud(cv, gf)
-        self.draw_sdra2_dialog_box(cv, ch, s["text"], s.get("highlights", []), lf, s["n"], show_face=True)
+        self.draw_sdra2_dialog_box(cv, ch, s["text"], s.get("highlights", []), lf, s["n"],
+                                   show_face=True, sp_name=s.get("sp"))
 
         if s.get("flash") and lf < 10:
             fc = s["flash"]

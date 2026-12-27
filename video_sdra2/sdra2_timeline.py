@@ -292,6 +292,7 @@ def compile_timeline():
                 "changed": abs(diff) > 1.0,
                 "dramatic": bool(ev.get("dramatic")),
                 "epilogue_glow": bool(ev.get("epilogue_glow")),
+                "flashback": bool(ev.get("flashback")),
                 "se": ev.get("se"),
                 "flash": pending_flash,
                 "shake": pending_shake,
