@@ -1,0 +1,14 @@
+{
+  "endpoint": "chat/completions",
+  "elapsed_sec": 221.31,
+  "first_token_sec": 18.38,
+  "finish_reason": "stop",
+  "usage": {
+    "prompt_tokens": 5807,
+    "completion_tokens": 14855,
+    "total_tokens": 20662,
+    "completion_tokens_details": {
+      "reasoning_tokens": 4911
+    }
+  }
+}
