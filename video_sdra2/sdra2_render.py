@@ -2572,7 +2572,7 @@ class SDRA2Renderer:
             draw_img_fit(cv, self.a2_scrum_mc, skia.Rect.MakeXYWH(790, 145, 340, 560), skia.Paint(Alphaf=0.55))
 
         # 2. 正版 V3 图 5 / 图 6 核心：切至当前发言人的【半屏超大近景特写】！
-        #   - 右方质疑发言 (not is_left)：右半屏超大近景特写（如音之小路奏 / 前田勇树），背景左深景深！
+        #   - 右方质疑发言 (not is_left)：右半屏超大近景特写（如音之小路奏 / 前田勇气），背景左深景深！
         #   - 左方反击发言 (is_left)：左半屏超大近景特写（如银发龙娘 GPT / 空），撞破后气势拉满！
         sp_ch = cur_ev["ch"]
         # 优先取该角色对应的 3/4 侧身对立立绘做超大近景特写（GPT 用高精度 `gpt_side_clean_nobg.png` 清晰度爆表！）
