@@ -36,6 +36,8 @@ from ch3_gpt_script import CHARS
 from sdra2_story_data import CHAR_META, GPT_HD_MAP
 
 ROOT = Path(r"G:\SDRA2_GPT_MOD\video_sdra2")
+LOCAL_DIR = Path(__file__).resolve().parent
+ORIG_CG_DIR = LOCAL_DIR / "orig_cgs"
 ART_DIR = ROOT / "art"
 V3_ART = Path(r"G:\SDRA2_GPT_MOD\video_v3\art")
 PIC_DIR = Path(r"G:\SDRA2_GPT_MOD\game\Graphics\Pictures")
@@ -117,6 +119,9 @@ def load_pic(name: str, flip_x: bool = False) -> skia.Image | None:
     p2 = V3_ART / name
     if p2.exists():
         return load_skimg(str(p2), flip_x=flip_x)
+    p_cg = ORIG_CG_DIR / (name if name.endswith(".png") else f"{name}.png")
+    if p_cg.exists():
+        return load_skimg(str(p_cg), flip_x=flip_x)
     p3 = PIC_DIR / (name if name.endswith(".png") else f"{name}.png")
     if p3.exists():
         return load_skimg(str(p3), flip_x=flip_x)
